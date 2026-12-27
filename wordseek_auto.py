@@ -5,7 +5,7 @@ from collections import Counter
 from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
 
-VERSION = "7"
+VERSION = "8"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
@@ -120,7 +120,11 @@ def pick(state):
 
 
 async def guess(chat, state):
+    if state.get("pending"):  # a guess is already waiting to be sent
+        return
+    state["pending"] = True
     await asyncio.sleep(random.uniform(2, 4))
+    state["pending"] = False
     if games.get(chat) is not state:
         return
     word = pick(state)
