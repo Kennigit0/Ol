@@ -2,8 +2,12 @@
 import asyncio, os, random, re, unicodedata
 from collections import Counter
 
-from telethon import TelegramClient, events
+from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
+
+VERSION = "3"
+if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
+    raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
@@ -123,13 +127,17 @@ async def on_bot(event):
     if "congrat" in low or "game over" in low or "game ended" in low:
         games.pop(event.chat_id, None)
         return
-    if "not a valid word" in low or "invalid word" in low:
+    if "not a valid word" in low or "invalid word" in low or "already guessed" in low:
         if state["last"]:
             state["bad"].add(state["last"])
             await guess(event.chat_id, state)
         return
 
     rows = parse_board(event.message, state["length"])
+    print(f"bot message: {low[:80]!r} | rows read: {rows}")
+    if "guesses" in low and not rows:
+        # a board we could not read: save its structure for debugging
+        await client.send_message("me", event.message.stringify()[:4000], parse_mode=None)
     # only trust a board that contains our own last guess (skips /help examples)
     if any(w == state["last"] for w, _ in rows) and rows != state["rows"]:
         state["rows"] = rows
@@ -140,5 +148,5 @@ async def on_bot(event):
 
 
 client.start()
-print("Running. Send .auto (or .auto 4 / .auto 6) in the chat, .stop to stop.")
+print(f"v{VERSION}, Telethon {TELETHON}. Running. Send .auto (or .auto 4 / .auto 6) in the chat, .stop to stop.")
 client.run_until_disconnected()
