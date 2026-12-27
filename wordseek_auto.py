@@ -5,7 +5,7 @@ from collections import Counter
 from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
 
-VERSION = "4"
+VERSION = "5"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
@@ -16,6 +16,28 @@ BOTS = {"wordseekbot", "wordseek2bot"}
 ALL_WORDS = [w for w in top_n_list("en", 200000) if w.isascii() and w.isalpha()]
 client = TelegramClient("wordseek", API_ID, API_HASH)
 games = {}  # chat_id -> state
+stopped = set()  # chats where .stop turned auto-start off
+
+
+async def runs_group(chat):
+    """True only if this account owns or administers the group."""
+    try:
+        rights = await client.get_permissions(chat, "me")
+        return rights.is_creator or rights.is_admin
+    except Exception:
+        return False
+
+
+async def auto_start(event, text):
+    """Start by itself on "Game started", only in a group you run."""
+    found = re.search(r"game started.*?([456])-letter", text, re.S)
+    if not found or not event.is_group or event.chat_id in stopped:
+        return
+    if not await runs_group(event.chat_id):
+        return
+    state = {"length": int(found.group(1)), "rows": [], "bad": set(), "last": None}
+    games[event.chat_id] = state
+    await guess(event.chat_id, state)
 
 
 def score(guess, answer):
@@ -99,6 +121,7 @@ async def start(event):
     length = int(event.pattern_match.group(1) or 5)
     state = {"length": length, "rows": [], "bad": set(), "last": None}
     games[event.chat_id] = state
+    stopped.discard(event.chat_id)
     await event.delete()
     await guess(event.chat_id, state)
 
@@ -106,6 +129,7 @@ async def start(event):
 @client.on(events.NewMessage(outgoing=True, pattern=r"^\.stop$"))
 async def stop(event):
     games.pop(event.chat_id, None)
+    stopped.add(event.chat_id)
     await event.delete()
 
 
@@ -121,13 +145,17 @@ async def dump(event):
 @client.on(events.NewMessage(incoming=True))
 @client.on(events.MessageEdited(incoming=True))
 async def on_bot(event):
-    state = games.get(event.chat_id)
-    if not state:
-        return
     sender = await event.get_sender()
     if (getattr(sender, "username", "") or "").lower() not in BOTS:
         return
     low = clean(event.raw_text + " " + plain(event.message.to_dict())).lower()
+    state = games.get(event.chat_id)
+    if "game started" in low:
+        games.pop(event.chat_id, None)  # drop any old round
+        await auto_start(event, low)
+        return
+    if not state:
+        return
 
     if "congrat" in low or "game over" in low or "game ended" in low:
         games.pop(event.chat_id, None)
