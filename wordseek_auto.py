@@ -1,3 +1,4 @@
+# Needs: pip install -U "telethon>=1.46" wordfreq
 import asyncio, os, random, re, unicodedata
 from collections import Counter
 
@@ -7,7 +8,6 @@ from wordfreq import top_n_list
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
 BOTS = {"wordseekbot", "wordseek2bot"}
-SQUARES = {"🟩": "G", "🟨": "Y", "🟥": "R"}
 
 ALL_WORDS = [w for w in top_n_list("en", 200000) if w.isascii() and w.isalpha()]
 client = TelegramClient("wordseek", API_ID, API_HASH)
@@ -26,14 +26,38 @@ def score(guess, answer):
     return "".join(result)
 
 
-def parse_board(text):
+def walk(node):
+    """Yield every dict inside a Telegram object, in reading order."""
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from walk(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from walk(value)
+
+
+def plain(node):
+    return "".join(d["text"] for d in walk(node) if isinstance(d.get("text"), str))
+
+
+def parse_board(message, length):
+    """Read the colored letter buttons: green, red, or no color (wrong spot)."""
+    letters = []
+    for d in walk(message.to_dict()):
+        if "Button" not in str(d.get("_")) or "text" not in d:
+            continue
+        label = d["text"] if isinstance(d["text"], str) else plain(d["text"])
+        label = unicodedata.normalize("NFKC", label).strip().lower()
+        if len(label) != 1 or not "a" <= label <= "z":
+            continue
+        style = d.get("style") or {}
+        mark = "G" if style.get("bg_success") else "R" if style.get("bg_danger") else "Y"
+        letters.append((label, mark))
     rows = []
-    for line in text.splitlines():
-        line = unicodedata.normalize("NFKC", line)  # bold letters -> plain
-        marks = "".join(SQUARES[c] for c in line if c in SQUARES)
-        word = "".join(re.findall("[A-Za-z]", line)).lower()
-        if 4 <= len(marks) <= 6 and len(word) == len(marks):
-            rows.append((word, marks))
+    for i in range(0, len(letters) - length + 1, length):
+        row = letters[i:i + length]
+        rows.append(("".join(l for l, _ in row), "".join(m for _, m in row)))
     return rows
 
 
@@ -76,6 +100,15 @@ async def stop(event):
     await event.delete()
 
 
+@client.on(events.NewMessage(outgoing=True, pattern=r"^\.dump$"))
+async def dump(event):
+    """Reply .dump to a bot message to save its raw structure for debugging."""
+    target = await event.get_reply_message()
+    await event.delete()
+    if target:
+        await client.send_message("me", target.stringify()[:4000], parse_mode=None)
+
+
 @client.on(events.NewMessage(incoming=True))
 @client.on(events.MessageEdited(incoming=True))
 async def on_bot(event):
@@ -85,8 +118,7 @@ async def on_bot(event):
     sender = await event.get_sender()
     if (getattr(sender, "username", "") or "").lower() not in BOTS:
         return
-    text = event.raw_text
-    low = text.lower()
+    low = (event.raw_text + " " + plain(event.message.to_dict())).lower()
 
     if "congrat" in low or "game over" in low or "game ended" in low:
         games.pop(event.chat_id, None)
@@ -97,8 +129,9 @@ async def on_bot(event):
             await guess(event.chat_id, state)
         return
 
-    rows = [r for r in parse_board(text) if len(r[0]) == state["length"]]
-    if rows and rows != state["rows"]:
+    rows = parse_board(event.message, state["length"])
+    # only trust a board that contains our own last guess (skips /help examples)
+    if any(w == state["last"] for w, _ in rows) and rows != state["rows"]:
         state["rows"] = rows
         if any(set(m) == {"G"} for _, m in rows):
             games.pop(event.chat_id, None)
