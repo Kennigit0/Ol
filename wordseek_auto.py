@@ -5,7 +5,7 @@ from collections import Counter
 from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
 
-VERSION = "5"
+VERSION = "6"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
@@ -98,6 +98,8 @@ def pick(state):
                and all(score(g, w) == m for g, m in state["rows"])]
     if not options:
         return None
+    if not state["rows"]:  # vary the opener: a common word with no repeated letter
+        return random.choice([w for w in options if len(set(w)) == len(w)][:200])
     # early on, prefer common words with many different letters
     top = options[:40]
     return max(top, key=lambda w: len(set(w)))
