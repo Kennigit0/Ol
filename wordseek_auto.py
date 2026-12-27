@@ -9,8 +9,8 @@ VERSION = "6"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
-API_ID = int(os.environ["API_ID"])
-API_HASH = os.environ["API_HASH"]
+API_ID = int(os.environ["39455771"])
+API_HASH = os.environ["0150c2e270dfcf0f3cfdfdce8f0a7a49"]
 BOTS = {"wordseekbot", "wordseek2bot"}
 
 ALL_WORDS = [w for w in top_n_list("en", 200000) if w.isascii() and w.isalpha()]
