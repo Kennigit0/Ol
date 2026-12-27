@@ -5,7 +5,7 @@ from collections import Counter
 from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
 
-VERSION = "3"
+VERSION = "4"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
@@ -45,6 +45,11 @@ def plain(node):
     return "".join(d["text"] for d in walk(node) if isinstance(d.get("text"), str))
 
 
+def clean(text):
+    """Drop the invisible characters WordSeek pads its text with."""
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
 def parse_board(message, length):
     """Read the colored letter buttons: green, red, or no color (wrong spot)."""
     letters = []
@@ -52,7 +57,7 @@ def parse_board(message, length):
         if "Button" not in str(d.get("_")) or "text" not in d:
             continue
         label = d["text"] if isinstance(d["text"], str) else plain(d["text"])
-        label = unicodedata.normalize("NFKC", label).strip().lower()
+        label = clean(unicodedata.normalize("NFKC", label)).strip().lower()
         if len(label) != 1 or not "a" <= label <= "z":
             continue
         style = d.get("style") or {}
@@ -122,7 +127,7 @@ async def on_bot(event):
     sender = await event.get_sender()
     if (getattr(sender, "username", "") or "").lower() not in BOTS:
         return
-    low = (event.raw_text + " " + plain(event.message.to_dict())).lower()
+    low = clean(event.raw_text + " " + plain(event.message.to_dict())).lower()
 
     if "congrat" in low or "game over" in low or "game ended" in low:
         games.pop(event.chat_id, None)
@@ -137,7 +142,9 @@ async def on_bot(event):
     print(f"bot message: {low[:80]!r} | rows read: {rows}")
     if "guesses" in low and not rows:
         # a board we could not read: save its structure for debugging
-        await client.send_message("me", event.message.stringify()[:4000], parse_mode=None)
+        with open("board_dump.txt", "w") as f:
+            f.write(event.message.stringify())
+        print("Could not read this board. Details saved in board_dump.txt")
     # only trust a board that contains our own last guess (skips /help examples)
     if any(w == state["last"] for w, _ in rows) and rows != state["rows"]:
         state["rows"] = rows
