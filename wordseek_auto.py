@@ -1,16 +1,30 @@
 # Needs: pip install -U "telethon>=1.46" wordfreq
-import asyncio, os, random, re, unicodedata
+import asyncio, json, os, random, re, unicodedata
 from collections import Counter
 
 from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
 
-VERSION = "6"
+VERSION = "7"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
-API_ID = int(os.environ["39455771"])
-API_HASH = os.environ["0150c2e270dfcf0f3cfdfdce8f0a7a49"]
+def api_details():
+    """Use env vars or the saved file; otherwise ask once and remember."""
+    if os.environ.get("API_ID") and os.environ.get("API_HASH"):
+        return int(os.environ["API_ID"]), os.environ["API_HASH"]
+    path = os.path.expanduser("~/.wordseek.json")  # outside the repo
+    if os.path.exists(path):
+        with open(path) as f:
+            return tuple(json.load(f))
+    details = int(input("API ID: ").strip()), input("API hash: ").strip()
+    with open(path, "w") as f:
+        json.dump(details, f)
+    os.chmod(path, 0o600)
+    return details
+
+
+API_ID, API_HASH = api_details()
 BOTS = {"wordseekbot", "wordseek2bot"}
 
 ALL_WORDS = [w for w in top_n_list("en", 200000) if w.isascii() and w.isalpha()]
