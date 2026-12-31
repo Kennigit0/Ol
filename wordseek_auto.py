@@ -5,7 +5,7 @@ from collections import Counter
 from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
 
-VERSION = "9"
+VERSION = "10"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
@@ -133,7 +133,7 @@ async def guess(chat, state):
         await client.send_message("me", "WordSeek auto: no words left, stopped.")
         return
     state["last"] = word
-    await client.send_message(chat, word.capitalize())
+    await client.send_message(chat, word)
 
 
 @client.on(events.NewMessage(outgoing=True, pattern=r"^\.auto(?: ([456]))?$"))
