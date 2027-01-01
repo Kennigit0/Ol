@@ -5,7 +5,7 @@ from collections import Counter
 from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
 
-VERSION = "10"
+VERSION = "11"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
@@ -30,6 +30,7 @@ BOTS = {"wordseekbot", "wordseek2bot"}
 ALL_WORDS = [w for w in top_n_list("en", 200000) if w.isascii() and w.isalpha()]
 client = TelegramClient("wordseek", API_ID, API_HASH)
 games = {}  # chat_id -> state
+rejected = set()  # words WordSeek refused, skipped in later games too
 stopped = set()  # chats where .stop turned auto-start off
 
 
@@ -108,7 +109,7 @@ def parse_board(message, length):
 
 def pick(state):
     options = [w for w in ALL_WORDS
-               if len(w) == state["length"] and w not in state["bad"]
+               if len(w) == state["length"] and w not in state["bad"] and w not in rejected
                and all(score(g, w) == m for g, m in state["rows"])]
     if not options:
         return None
@@ -180,9 +181,11 @@ async def on_bot(event):
     if "congrat" in low or "game over" in low or "game ended" in low:
         games.pop(event.chat_id, None)
         return
-    if "not a valid word" in low or "invalid word" in low or "already guessed" in low:
+    if re.search(r"not a valid (\d-letter )?word", low) or "invalid word" in low or "already guessed" in low:
         if state["last"]:
             state["bad"].add(state["last"])
+            if "not a valid" in low:
+                rejected.add(state["last"])
             await guess(event.chat_id, state)
         return
 
