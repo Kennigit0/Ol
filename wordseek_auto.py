@@ -5,7 +5,7 @@ from collections import Counter
 from telethon import TelegramClient, events, __version__ as TELETHON
 from wordfreq import top_n_list
 
-VERSION = "11"
+VERSION = "12"
 if tuple(map(int, TELETHON.split(".")[:2])) < (1, 46):
     raise SystemExit(f"Telethon {TELETHON} cannot read the buttons. Run: pip install -U telethon")
 
@@ -30,6 +30,12 @@ BOTS = {"wordseekbot", "wordseek2bot"}
 ALL_WORDS = [w for w in top_n_list("en", 200000) if w.isascii() and w.isalpha()]
 client = TelegramClient("wordseek", API_ID, API_HASH)
 games = {}  # chat_id -> state
+GROUP = "Squad 011"  # the only chat this script plays in
+
+
+async def allowed(event):
+    chat = await event.get_chat()
+    return (getattr(chat, "title", "") or "").strip() == GROUP
 rejected = set()  # words WordSeek refused, skipped in later games too
 stopped = set()  # chats where .stop turned auto-start off
 
@@ -44,6 +50,8 @@ async def runs_group(chat):
 
 
 async def auto_start(event, text):
+    if not await allowed(event):
+        return
     """Start by itself on "Game started", only in a group you run."""
     found = re.search(r"game started.*?([456])-letter", text, re.S)
     if not found or not event.is_group or event.chat_id in stopped:
@@ -139,6 +147,8 @@ async def guess(chat, state):
 
 @client.on(events.NewMessage(outgoing=True, pattern=r"^\.auto(?: ([456]))?$"))
 async def start(event):
+    if not await allowed(event):
+        return
     length = int(event.pattern_match.group(1) or 5)
     state = {"length": length, "rows": [], "bad": set(), "last": None}
     games[event.chat_id] = state
